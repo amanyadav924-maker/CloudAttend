@@ -1,37 +1,57 @@
 # CloudAttend
 
-CloudAttend is a responsive college attendance management application built with React, Vite, Firebase Authentication, and Cloud Firestore. It runs immediately in **local demo mode** when Firebase environment variables are not present; demo records persist in the browser's localStorage.
+CloudAttend is a college attendance management application built with React, Vite, Firebase Authentication, and Cloud Firestore. Admin, faculty, and student accounts use real Firebase Authentication; the application does not provide demo logins or localStorage-backed records.
 
-## Run locally
+## Local frontend setup (Node.js 22+)
 
-```bash
-npm install
-npm run dev
-```
+1. Install dependencies with `npm install`.
+2. Copy `.env.example` to `.env` and set the Firebase Web App values.
+3. Configure the server-side Firebase Admin credential described below.
+4. Run `npm run dev` for frontend work, or run `vercel dev` to exercise the Vercel API function locally.
 
-Open the URL Vite prints. On the sign-in page, choose an Admin, Faculty, or Student demo account. Demo changes are stored locally in the browser.
+Student registration requires the `/api/student-registration` Vercel function, so `npm run dev` alone cannot complete registration. Do not put service-account credentials in `.env`, the Vite bundle, or any `VITE_*` variable.
 
-## Enable Firebase
+## Firebase setup
 
 1. Create a Firebase project and enable **Email/Password** in Authentication.
-2. Create a Cloud Firestore database and publish the rules in `firestore.rules`.
-3. Copy `.env.example` to `.env` and set the six `VITE_FIREBASE_*` values from your Firebase web app configuration.
-4. Create the initial Firebase Authentication admin account in the Firebase Console, then create `users/{authUid}` in Firestore with `role: "admin"`, `name`, and `email`. This trusted bootstrap step prevents users from granting themselves Admin privileges.
-5. Sign in as that Admin and open **Users** to provision Student and Faculty email/password accounts and link each account to an existing student or faculty record. An existing Admin may also provision additional Admin profiles. Passwords are sent only to Firebase Authentication and are never saved in Firestore.
+2. Add the deployed app's host (and `localhost` for development) to Firebase Authentication's authorized domains.
+3. Create Cloud Firestore and deploy the rules in `firestore.rules`.
+4. Create an initial Admin Authentication account and, using a trusted Firebase Console session, create `users/{authUid}` with `uid`, `name`, `email`, and `role: "admin"`. Never create an Admin through public registration.
+5. In Firebase Console, create student records in `students` with a unique `rollNo`, canonical `name`, and university `email`. Student registration requires the entered email to match the existing record. Existing record IDs are preserved and linked; registration never writes attendance data.
+6. Configure the Vite variables in `.env` (locally) and in Vercel project settings:
 
-The app switches to Cloud Firestore/Auth only when all required Firebase environment values are present. Cloud sign-in and role profiles are restored from Firebase Auth and Firestore; the role is never trusted from localStorage. Removing a user's CloudAttend profile revokes app access but does not delete their Firebase Authentication account; delete that account separately in Firebase Console if required. Do not place service-account credentials in this Vite application.
+   - `VITE_FIREBASE_API_KEY`
+   - `VITE_FIREBASE_AUTH_DOMAIN`
+   - `VITE_FIREBASE_PROJECT_ID`
+   - `VITE_FIREBASE_STORAGE_BUCKET`
+   - `VITE_FIREBASE_MESSAGING_SENDER_ID`
+   - `VITE_FIREBASE_APP_ID`
 
-The Firebase Web App configuration is not present in this workspace. Copy `.env.example` to `.env`, add your project's web app values, and restart Vite to enable cloud mode. Until then, the app uses local demo mode and does not create Firebase accounts.
+7. Create a Firebase service-account key in the Google Cloud/Firebase project and add its complete JSON as the Vercel environment variable `FIREBASE_ADMIN_SERVICE_ACCOUNT` for the relevant deployment environments. This variable is server-only: never prefix it with `VITE_`, commit it, or expose it to the browser. Redeploy after changing Vercel environment variables.
+8. Deploy the site and API function to Vercel. Vercel serves `api/student-registration.js` at `/api/student-registration`.
+
+The API uses the Admin SDK to stage a registration against one unique student `rollNo`, verify the university email matches the record, and reject records already linked to another account. The student record and `users/{uid}` profile are atomically linked only after Firebase Authentication confirms the email. Pending registration data is stored in `studentRegistrationPending` and is inaccessible to client SDKs; it is removed when registration completes. The resulting role is always `student`; the public API has no privileged-role assignment action.
+
+Admin-created student accounts remain supported and also require email verification. Admin and faculty accounts continue to use their existing Firestore role profiles. A missing or malformed server-side service-account setting causes registration to fail explicitly; existing authenticated dashboards do not fall back to demo data.
+
+## Firestore data and access
+
+- `users/{uid}` holds the trusted role profile. Clients cannot create or change role profiles except through an authenticated Admin account.
+- `students/{studentId}` holds the existing university record and its Auth `userId` link.
+- `faculty`, `subjects`, and `attendance` retain the existing application structure.
+- `studentRegistrationPending/{uid}` is server-only.
+
+Students need a verified Firebase email and a correctly linked profile to read their own student and attendance records. Students cannot edit their profile, admission number, or attendance. Faculty attendance access is limited to subjects assigned to their faculty profile. Deploy `firestore.rules` whenever its policy changes; Admin SDK requests bypass Firestore rules and must remain server-side.
 
 ## Features
 
-- Role-aware Admin, Faculty, and Student views.
-- Admin student, faculty, and subject create/edit/delete management, plus Firebase user provisioning and role access management.
-- Faculty attendance register with date/subject selection, editing, and duplicate-safe deterministic IDs.
+- Role-aware Admin, Faculty, and Student dashboards.
+- Admin student, faculty, subject, and account management.
+- Faculty attendance recording with deterministic student/subject/date IDs to prevent duplicate class-date records.
 - Student attendance summaries, subject percentages, history, and a warning below 75%.
-- Attendance analytics, CSV report export, responsive layout, and localStorage-backed demo mode.
-- Firestore rules restrict role profiles to Admins, scope attendance access by role, and require deterministic attendance document IDs to prevent duplicate class-date records.
+- Attendance analytics, CSV report export, responsive layout, and cloud persistence.
+- Student email/password registration, email verification, sign-in, and password reset.
 
-## Firebase Hosting
+## Build and hosting
 
-Build with `npm run build`, then initialize Firebase Hosting with `dist` as the public directory and SPA rewrites enabled. Deploy using `firebase deploy` after selecting your Firebase project.
+Run `npm run build` to create the Vite production bundle in `dist`. Vercel can host the Vite frontend and the Node.js registration function together. Firebase Hosting can host the static frontend, but it does not run the Vercel `/api` function; use a compatible serverless deployment for that endpoint or provide an equivalent trusted backend before enabling student self-registration.

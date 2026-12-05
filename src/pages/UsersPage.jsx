@@ -26,11 +26,15 @@ export default function UsersPage() {
     setSaving(true);
     setFeedback('');
     try {
-      await provisionUser(form);
+      const created = await provisionUser(form);
       setDialog(false);
       setForm({ name: '', email: '', password: '', role: 'student', studentId: '', facultyId: '' });
       await refresh();
-      setFeedback('User account created and linked successfully.');
+      setFeedback(created.emailVerificationSent === false
+        ? 'User account created and linked, but the verification email could not be sent. Ask the student to request a new email from the sign-in page.'
+        : created.emailVerificationSent
+          ? 'User account created and linked successfully. The student must verify their email before signing in.'
+          : 'User account created and linked successfully.');
     } catch (cause) {
       setFeedback(cause.message || 'Could not create the user account.');
     } finally {
@@ -62,7 +66,7 @@ export default function UsersPage() {
           <button className="primary-button add-button" disabled={!cloudEnabled || loading} onClick={() => { setFeedback(''); setDialog(true); }}><Plus size={17} />{cloudEnabled ? 'Add user' : 'Firebase required'}</button>
         </div>
       </div>
-      {!cloudEnabled && <div className="warning-banner"><span>i</span><div><b>Demo accounts are sample-only</b><p>Configure Firebase to provision real Email/Password accounts. Demo role access remains available from the sign-in screen.</p></div></div>}
+      {!cloudEnabled && <div className="warning-banner"><span>i</span><div><b>Firebase configuration required</b><p>CloudAttend does not provide demo or local user accounts. Configure Firebase to manage real Email/Password accounts.</p></div></div>}
       {feedback && <div className={`feedback-banner ${feedback.includes('successfully') ? 'success' : 'error'}`}><span>{feedback.includes('successfully') ? '✓' : '!'}</span>{feedback}</div>}
       {loading ? <div className="loading-block">Loading user accounts…</div> : filtered.length ? <div className="table-scroll"><table className="data-table management-table">
         <thead><tr><th>USER</th><th>ROLE</th><th>LINKED RECORD</th>{cloudEnabled && <th className="actions-heading">ACTIONS</th>}</tr></thead>
@@ -86,7 +90,7 @@ export default function UsersPage() {
       <form className="modal-form" onSubmit={submit}>
         <label>Full name<input required value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></label>
         <label>Email address<input type="email" required autoComplete="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></label>
-        <label>Temporary password<input type="password" required minLength={6} autoComplete="new-password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} /></label>
+        <label>Temporary password<input type="password" required minLength={8} autoComplete="new-password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} /></label>
         <label>Role<select value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value, studentId: '', facultyId: '' })}><option value="student">Student</option><option value="faculty">Faculty</option><option value="admin">Admin</option></select></label>
         {form.role === 'student' && <label>Student record<select required value={form.studentId} onChange={(event) => setForm({ ...form, studentId: event.target.value })}><option value="">Select student</option>{availableStudents.map((student) => <option key={student.id} value={student.id}>{student.rollNo} · {student.name}</option>)}</select></label>}
         {form.role === 'faculty' && <label>Faculty record<select required value={form.facultyId} onChange={(event) => setForm({ ...form, facultyId: event.target.value })}><option value="">Select faculty member</option>{availableFaculty.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}</select></label>}

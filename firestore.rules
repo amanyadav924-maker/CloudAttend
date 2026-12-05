@@ -27,13 +27,19 @@ service cloud.firestore {
         profile().role == 'student';
     }
 
+    function verifiedStudent() {
+      return isStudent() &&
+        request.auth.token.email_verified == true &&
+        profile().emailVerified == true;
+    }
+
     function isFacultyOf(subjectId) {
       return isFaculty() &&
         get(/databases/$(database)/documents/subjects/$(subjectId)).data.facultyId == profile().facultyId;
     }
 
     function isStudentOf(studentId) {
-      return isStudent() &&
+      return verifiedStudent() &&
         profile().studentId == studentId &&
         get(/databases/$(database)/documents/students/$(studentId)).data.userId == request.auth.uid;
     }
@@ -59,30 +65,35 @@ service cloud.firestore {
 
     match /students/{studentId} {
       allow read: if isAdmin() || isFaculty() ||
-        (isStudent() && resource.data.userId == request.auth.uid);
+        (verifiedStudent() && resource.data.userId == request.auth.uid);
       allow write: if isAdmin();
     }
 
     match /faculty/{facultyId} {
-      allow read: if isAdmin() || isFaculty();
+      allow read: if isAdmin() ||
+        (isFaculty() && facultyId == profile().facultyId);
       allow write: if isAdmin();
     }
 
     match /subjects/{subjectId} {
-      allow read: if signedIn();
+      allow read: if isAdmin() ||
+        (isFaculty() && resource.data.facultyId == profile().facultyId);
       allow write: if isAdmin();
     }
 
     match /attendance/{recordId} {
       allow read: if isAdmin() || isFacultyOf(resource.data.subjectId) ||
-        isStudentOf(resource.data.studentId) ||
-        (isStudent() && resource.data.studentUserId == request.auth.uid);
+        isStudentOf(resource.data.studentId);
       allow create: if validAttendance(recordId) &&
         (isAdmin() || isFacultyOf(request.resource.data.subjectId));
       allow update: if validAttendance(recordId) &&
         (isAdmin() ||
           (isFacultyOf(resource.data.subjectId) && isFacultyOf(request.resource.data.subjectId)));
       allow delete: if isAdmin();
+    }
+
+    match /studentRegistrationPending/{uid} {
+      allow read, write: if false;
     }
   }
 }

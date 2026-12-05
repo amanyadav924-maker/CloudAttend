@@ -45,7 +45,7 @@ export default function AttendancePage({ historyOnly = false }) {
         return {
           id: `${student.id}_${subjectId}_${date}`,
           studentId: student.id,
-          studentUserId: student.userId || (student.id === 'stu-01' ? 'demo-student' : ''),
+          studentUserId: student.userId || '',
           studentName: student.name,
           rollNo: student.rollNo,
           subjectId,

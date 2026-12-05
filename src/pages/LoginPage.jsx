@@ -1,17 +1,44 @@
 import { useState } from 'react';
-import { ArrowRight, BarChart3, BookOpenCheck, Cloud, GraduationCap, ShieldCheck, UserRound } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BarChart3, BookOpenCheck, Cloud, GraduationCap, MailCheck, ShieldCheck } from 'lucide-react';
 import Logo from '../components/Logo.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
 export default function LoginPage() {
-  const { login, loginDemo, busy, error, cloudEnabled } = useAuth();
+  const {
+    login, registerStudent, resetPassword, resendVerification, completeEmailVerification,
+    logout, busy, error, notice, verificationEmail, cloudEnabled, clearError,
+  } = useAuth();
+  const [view, setView] = useState('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [name, setName] = useState('');
+  const [admissionNumber, setAdmissionNumber] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
 
   async function submit(event) {
     event.preventDefault();
-    await login(email, password);
+    if (view === 'login') {
+      await login(email, password);
+    } else if (view === 'register') {
+      const created = await registerStudent({ name, email, admissionNumber, password, confirmPassword });
+      if (created) setView('verify');
+    } else if (view === 'reset') {
+      await resetPassword(email);
+    }
   }
+
+  function changeView(nextView) {
+    clearError();
+    setView(nextView);
+  }
+
+  const currentView = verificationEmail ? 'verify' : view;
+  const heading = {
+    login: { eyebrow: 'WELCOME BACK', title: <>Sign in to your<br />workspace</>, description: 'Enter your university account details to continue.' },
+    register: { eyebrow: 'STUDENT REGISTRATION', title: <>Create your<br />student account</>, description: 'Use the details on your university student record.' },
+    reset: { eyebrow: 'ACCOUNT RECOVERY', title: <>Reset your<br />password</>, description: 'We’ll email you a secure password reset link.' },
+    verify: { eyebrow: 'EMAIL VERIFICATION', title: <>Verify your<br />university email</>, description: `Open the verification link sent to ${verificationEmail || email}.` },
+  }[currentView];
 
   return (
     <main className="login-page">
@@ -27,23 +54,37 @@ export default function LoginPage() {
         <div className="floating-card"><div className="floating-head"><span className="floating-icon"><BookOpenCheck size={16} /></span><span><b>Today’s attendance</b><small>All classes</small></span><span className="floating-dots">•••</span></div><strong>92.8%</strong><div className="floating-meter"><span /></div><small className="floating-caption">Looking good this week <i>↗</i></small></div>
       </section>
       <section className="login-panel">
-        <div className="login-top-note"><span className="live-dot" /> CAMPUS PORTAL <span className={`auth-mode ${cloudEnabled ? 'is-cloud' : ''}`}><Cloud size={13} />{cloudEnabled ? 'CLOUD' : 'DEMO'}</span></div>
+        <div className="login-top-note"><span className="live-dot" /> CAMPUS PORTAL <span className={`auth-mode ${cloudEnabled ? 'is-cloud' : ''}`}><Cloud size={13} />{cloudEnabled ? 'CLOUD' : 'CONFIG REQUIRED'}</span></div>
         <div className="login-form-wrap">
-          <div className="login-heading"><span className="welcome-icon"><GraduationCap size={22} /></span><span className="eyebrow">WELCOME BACK</span><h2>Sign in to your<br />workspace</h2><p>Enter your university account details to continue.</p></div>
-          <form onSubmit={submit} className="login-form">
-            <label>Email address<input type="email" placeholder="you@university.edu" value={email} onChange={(event) => setEmail(event.target.value)} required disabled={!cloudEnabled} /></label>
-            <label>Password<input type="password" placeholder="Enter your password" value={password} onChange={(event) => setPassword(event.target.value)} required disabled={!cloudEnabled} /></label>
+          <div className="login-heading"><span className="welcome-icon">{currentView === 'verify' ? <MailCheck size={22} /> : <GraduationCap size={22} />}</span><span className="eyebrow">{heading.eyebrow}</span><h2>{heading.title}</h2><p>{heading.description}</p></div>
+          {!cloudEnabled && <div className="form-error config-warning" role="status">Firebase is not configured. Set the Vite Firebase environment variables and deploy the server-side Firebase Admin secret to enable real accounts.</div>}
+          {currentView === 'verify' ? <div className="verify-panel">
+            {notice && <div className="form-success" role="status">{notice}</div>}
             {error && <div className="form-error" role="alert">{error}</div>}
-            <button className="primary-button login-submit" type="submit" disabled={!cloudEnabled || busy}>{busy ? 'Signing in…' : 'Sign in'}<ArrowRight size={17} /></button>
-          </form>
-          {!cloudEnabled && <>
-            <div className="login-divider"><span /> <small>QUICK ACCESS · DEMO MODE <span className="demo-tag">LOCAL</span></small> <span /></div>
-            <div className="demo-roles">
-              <button onClick={() => loginDemo('admin')}><span className="demo-role-icon admin"><ShieldCheck size={16} /></span><span><b>Admin</b><small>Full campus access</small></span><ArrowRight size={15} /></button>
-              <button onClick={() => loginDemo('faculty')}><span className="demo-role-icon faculty"><UserRound size={16} /></span><span><b>Faculty</b><small>Manage your classes</small></span><ArrowRight size={15} /></button>
-              <button onClick={() => loginDemo('student')}><span className="demo-role-icon student"><GraduationCap size={16} /></span><span><b>Student</b><small>View your attendance</small></span><ArrowRight size={15} /></button>
+            <div className="verification-actions">
+              <button className="primary-button login-submit" type="button" onClick={completeEmailVerification} disabled={!cloudEnabled || busy}>{busy ? 'Checking…' : 'I have verified'}<ArrowRight size={17} /></button>
+              <button className="text-button" type="button" onClick={resendVerification} disabled={!cloudEnabled || busy}>Resend verification email</button>
+              <button className="text-button" type="button" disabled={!cloudEnabled || busy} onClick={async () => { const address = verificationEmail || email; await logout(); setEmail(address); changeView('reset'); }}>Forgot password?</button>
+              <button className="text-button back-link" type="button" onClick={async () => { await logout(); setEmail(''); changeView('login'); }}> <ArrowLeft size={14} /> Back to sign in</button>
             </div>
-          </>}
+          </div> : <form onSubmit={submit} className="login-form">
+            {currentView === 'register' && <>
+              <label>Full name<input type="text" autoComplete="name" placeholder="Your full name" value={name} onChange={(event) => setName(event.target.value)} required disabled={!cloudEnabled} /></label>
+            </>}
+            <label>University email address<input type="email" autoComplete="email" placeholder="you@university.edu" value={email} onChange={(event) => setEmail(event.target.value)} required disabled={!cloudEnabled} /></label>
+            {currentView === 'register' && <label>Admission number / Student ID<input type="text" autoComplete="off" placeholder="Your university admission number" value={admissionNumber} onChange={(event) => setAdmissionNumber(event.target.value)} required disabled={!cloudEnabled} /></label>}
+            {currentView !== 'reset' && <label>Password<input type="password" autoComplete={currentView === 'register' ? 'new-password' : 'current-password'} placeholder={currentView === 'register' ? 'At least 8 characters' : 'Enter your password'} value={password} onChange={(event) => setPassword(event.target.value)} minLength={currentView === 'register' ? 8 : undefined} required disabled={!cloudEnabled} /></label>}
+            {currentView === 'register' && <label>Confirm password<input type="password" autoComplete="new-password" placeholder="Enter your password again" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} minLength={8} required disabled={!cloudEnabled} /></label>}
+            {notice && <div className="form-success" role="status">{notice}</div>}
+            {error && <div className="form-error" role="alert">{error}</div>}
+            {currentView === 'login' && <button className="text-button forgot-link" type="button" onClick={() => changeView('reset')}>Forgot password?</button>}
+            <button className="primary-button login-submit" type="submit" disabled={!cloudEnabled || busy}>{busy ? 'Please wait…' : currentView === 'login' ? 'Sign in' : currentView === 'register' ? 'Create account' : 'Send reset link'}<ArrowRight size={17} /></button>
+            <div className="auth-switch">
+              {currentView === 'login' ? <>New student? <button type="button" onClick={() => changeView('register')}>Create an account</button></> :
+                currentView === 'register' ? <>Already registered? <button type="button" onClick={() => changeView('login')}>Sign in</button></> :
+                  <>Remembered your password? <button type="button" onClick={() => changeView('login')}>Sign in</button></>}
+            </div>
+          </form>}
           <p className="login-foot"><ShieldCheck size={14} /> Your campus data is private and secure.</p>
         </div>
       </section>

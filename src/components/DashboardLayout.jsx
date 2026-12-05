@@ -28,7 +28,7 @@ export default function DashboardLayout({ user, active, onNavigate, onLogout, cl
           <div className="top-actions">
             {cloudMode
               ? <span className="mode-pill cloud-pill"><i />Cloud connected</span>
-              : <span className="mode-pill demo-pill"><i />Demo mode</span>}
+              : <span className="mode-pill config-pill"><i />Configuration required</span>}
             <div className="notification-wrap">
               <button className="icon-button notification-button" aria-label="Notifications" onClick={() => setNotice(!notice)}><Bell size={18} /><i /></button>
               {notice && <div className="notification-popover"><strong>You’re all caught up</strong><span>New campus updates will appear here.</span></div>}
