@@ -19,8 +19,7 @@ function fail(statusCode, code, message) {
   throw new RegistrationError(statusCode, code, message);
 }
 
-async function authenticatedRequest(req, auth) {
-  const authorization = req.headers.authorization || '';
+async function authenticatedRequest(authorization, auth) {
   const match = authorization.match(/^Bearer\s+(.+)$/i);
   if (!match) fail(401, 'auth/unauthorized', 'Sign in to continue.');
   try {
@@ -175,31 +174,60 @@ async function completePendingRegistration(db, decodedToken) {
   return { message: 'Student account linked successfully.' };
 }
 
-export default async function handler(req, res) {
-  if (req.method !== 'POST') {
-    res.setHeader('Allow', 'POST');
-    return res.status(405).json({ code: 'method/not-allowed', error: 'Use POST for student registration.' });
-  }
-
-  try {
-    const { auth, db } = getFirebaseAdmin();
-    const decodedToken = await authenticatedRequest(req, auth);
-    const body = req.body && typeof req.body === 'object' ? req.body : {};
-    let result;
-    if (body.action === 'stage') {
-      result = await stageRegistration(db, decodedToken, body);
-    } else if (body.action === 'complete') {
-      result = await completePendingRegistration(db, decodedToken);
-    } else {
-      fail(400, 'registration/invalid-action', 'Unsupported student registration action.');
-    }
-    return res.status(200).json(result);
-  } catch (error) {
-    const statusCode = Number.isInteger(error.statusCode) ? error.statusCode : 500;
-    const response = statusCode === 500
-      ? { code: 'registration/internal-error', error: 'Student registration could not be completed. Please try again later.' }
-      : { code: error.code || 'registration/failed', error: error.message };
-    if (statusCode === 500) console.error('CloudAttend student registration failed:', error);
-    return res.status(statusCode).json(response);
-  }
+function jsonResponse(status, body, headers = {}) {
+  return Response.json(body, {
+    status,
+    headers: { 'Cache-Control': 'no-store', ...headers },
+  });
 }
+
+export default {
+  async fetch(request) {
+    if (request.method !== 'POST') {
+      return jsonResponse(405, {
+        code: 'method/not-allowed',
+        error: 'Use POST for student registration.',
+      }, { Allow: 'POST' });
+    }
+
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return jsonResponse(400, {
+        code: 'request/invalid-json',
+        error: 'Send a valid JSON request body.',
+      });
+    }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return jsonResponse(400, {
+        code: 'request/invalid-body',
+        error: 'Send a JSON object in the request body.',
+      });
+    }
+
+    try {
+      const { auth, db } = getFirebaseAdmin();
+      const decodedToken = await authenticatedRequest(
+        request.headers.get('authorization') || '',
+        auth,
+      );
+      let result;
+      if (body.action === 'stage') {
+        result = await stageRegistration(db, decodedToken, body);
+      } else if (body.action === 'complete') {
+        result = await completePendingRegistration(db, decodedToken);
+      } else {
+        fail(400, 'registration/invalid-action', 'Unsupported student registration action.');
+      }
+      return jsonResponse(200, result);
+    } catch (error) {
+      const statusCode = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+      const response = statusCode === 500
+        ? { code: 'registration/internal-error', error: 'Student registration could not be completed. Please try again later.' }
+        : { code: error.code || 'registration/failed', error: error.message };
+      if (statusCode === 500) console.error('CloudAttend student registration failed:', error);
+      return jsonResponse(statusCode, response);
+    }
+  },
+};

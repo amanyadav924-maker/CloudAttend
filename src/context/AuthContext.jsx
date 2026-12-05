@@ -28,9 +28,21 @@ async function callStudentRegistrationApi(action, token, body = {}) {
   });
   let result;
   try {
-    result = await response.json();
+    const responseText = await response.text();
+    result = JSON.parse(responseText);
   } catch {
-    throw new Error('The student registration service returned an invalid response.');
+    const requestId = response.headers.get('x-vercel-id');
+    const requestInfo = requestId ? ` Reference: ${requestId}.` : '';
+    throw makeError(
+      'cloudattend/non-json-response',
+      `The student registration service returned a non-JSON response (HTTP ${response.status}). Try again later or contact your administrator.${requestInfo}`,
+    );
+  }
+  if (!result || typeof result !== 'object' || Array.isArray(result)) {
+    throw makeError(
+      'cloudattend/invalid-response',
+      `The student registration service returned an invalid response (HTTP ${response.status}).`,
+    );
   }
   if (!response.ok) {
     throw makeError(result.code || 'cloudattend/registration-failed', result.error || 'Student registration failed.');
