@@ -30,8 +30,15 @@ export function getFirebaseAdmin() {
     throw error;
   }
 
-  const app = getApps().find((candidate) => candidate.name === 'cloudattend-admin') ||
-    initializeApp({ credential: cert(serviceAccount) }, 'cloudattend-admin');
-  firebaseAdmin = { auth: getAuth(app), db: getFirestore(app) };
-  return firebaseAdmin;
+  try {
+    const app = getApps().find((candidate) => candidate.name === 'cloudattend-admin') ||
+      initializeApp({ credential: cert(serviceAccount) }, 'cloudattend-admin');
+    firebaseAdmin = { auth: getAuth(app), db: getFirestore(app) };
+    return firebaseAdmin;
+  } catch {
+    const error = new Error('Firebase Admin credentials could not be initialized. Check the service-account JSON and project.');
+    error.statusCode = 503;
+    error.code = 'registration/service-unavailable';
+    throw error;
+  }
 }

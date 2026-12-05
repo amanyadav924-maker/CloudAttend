@@ -1,6 +1,3 @@
-import { FieldValue } from 'firebase-admin/firestore';
-import { getFirebaseAdmin } from '../server/firebaseAdmin.js';
-
 const pendingCollection = 'studentRegistrationPending';
 
 class RegistrationError extends Error {
@@ -46,7 +43,7 @@ function ensureStudentEmail(student, email) {
   }
 }
 
-async function stageRegistration(db, decodedToken, body) {
+async function stageRegistration(db, decodedToken, body, FieldValue) {
   if (typeof body.name !== 'string' || !body.name.trim() || body.name.trim().length > 120) {
     fail(400, 'registration/invalid-name', 'Enter your full name.');
   }
@@ -80,7 +77,7 @@ async function stageRegistration(db, decodedToken, body) {
   return { message: 'Registration reserved. Verify your email to complete account setup.' };
 }
 
-async function completePendingRegistration(db, decodedToken) {
+async function completePendingRegistration(db, decodedToken, FieldValue) {
   if (decodedToken.email_verified !== true) {
     fail(403, 'auth/email-not-verified', 'Verify your email address before accessing CloudAttend.');
   }
@@ -181,53 +178,93 @@ function jsonResponse(status, body, headers = {}) {
   });
 }
 
-export default {
-  async fetch(request) {
-    if (request.method !== 'POST') {
-      return jsonResponse(405, {
-        code: 'method/not-allowed',
-        error: 'Use POST for student registration.',
-      }, { Allow: 'POST' });
-    }
+function methodNotAllowed() {
+  return jsonResponse(405, {
+    code: 'method/not-allowed',
+    error: 'Use POST for student registration.',
+  }, { Allow: 'POST' });
+}
 
-    let body;
-    try {
-      body = await request.json();
-    } catch {
-      return jsonResponse(400, {
-        code: 'request/invalid-json',
-        error: 'Send a valid JSON request body.',
-      });
-    }
-    if (!body || typeof body !== 'object' || Array.isArray(body)) {
-      return jsonResponse(400, {
-        code: 'request/invalid-body',
-        error: 'Send a JSON object in the request body.',
-      });
-    }
+function requestErrorResponse(error) {
+  const statusCode = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+  const response = statusCode === 500
+    ? { code: 'registration/internal-error', error: 'Student registration could not be completed. Please try again later.' }
+    : { code: error.code || 'registration/failed', error: error.message };
+  if (statusCode === 500) console.error('CloudAttend student registration failed:', error);
+  return jsonResponse(statusCode, response);
+}
 
-    try {
-      const { auth, db } = getFirebaseAdmin();
-      const decodedToken = await authenticatedRequest(
-        request.headers.get('authorization') || '',
-        auth,
-      );
-      let result;
-      if (body.action === 'stage') {
-        result = await stageRegistration(db, decodedToken, body);
-      } else if (body.action === 'complete') {
-        result = await completePendingRegistration(db, decodedToken);
-      } else {
-        fail(400, 'registration/invalid-action', 'Unsupported student registration action.');
-      }
-      return jsonResponse(200, result);
-    } catch (error) {
-      const statusCode = Number.isInteger(error.statusCode) ? error.statusCode : 500;
-      const response = statusCode === 500
-        ? { code: 'registration/internal-error', error: 'Student registration could not be completed. Please try again later.' }
-        : { code: error.code || 'registration/failed', error: error.message };
-      if (statusCode === 500) console.error('CloudAttend student registration failed:', error);
-      return jsonResponse(statusCode, response);
+async function handlePost(request) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse(400, {
+      code: 'request/invalid-json',
+      error: 'Send a valid JSON request body.',
+    });
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return jsonResponse(400, {
+      code: 'request/invalid-body',
+      error: 'Send a JSON object in the request body.',
+    });
+  }
+  if (!['stage', 'complete'].includes(body.action)) {
+    return jsonResponse(400, {
+      code: 'registration/invalid-action',
+      error: 'Unsupported student registration action.',
+    });
+  }
+
+  try {
+    const [{ FieldValue }, { getFirebaseAdmin }] = await Promise.all([
+      import('firebase-admin/firestore'),
+      import('../server/firebaseAdmin.js'),
+    ]);
+    const { auth, db } = getFirebaseAdmin();
+    const decodedToken = await authenticatedRequest(
+      request.headers.get('authorization') || '',
+      auth,
+    );
+    let result;
+    if (body.action === 'stage') {
+      result = await stageRegistration(db, decodedToken, body, FieldValue);
+    } else if (body.action === 'complete') {
+      result = await completePendingRegistration(db, decodedToken, FieldValue);
+    } else {
+      result = await completePendingRegistration(db, decodedToken, FieldValue);
     }
-  },
-};
+    return jsonResponse(200, result);
+  } catch (error) {
+    return requestErrorResponse(error);
+  }
+}
+
+export function GET() {
+  return methodNotAllowed();
+}
+
+export function HEAD() {
+  return methodNotAllowed();
+}
+
+export function PUT() {
+  return methodNotAllowed();
+}
+
+export function PATCH() {
+  return methodNotAllowed();
+}
+
+export function DELETE() {
+  return methodNotAllowed();
+}
+
+export function OPTIONS() {
+  return methodNotAllowed();
+}
+
+export function POST(request) {
+  return handlePost(request);
+}
