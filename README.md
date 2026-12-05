@@ -2,11 +2,11 @@
 
 CloudAttend is a college attendance management application built with React, Vite, Firebase Authentication, and Cloud Firestore. Admin, faculty, and student accounts use real Firebase Authentication; the application does not provide demo logins or localStorage-backed records.
 
-## Local frontend setup (Node.js 22+)
+## Local frontend setup (Node.js 24+)
 
 1. Install dependencies with `npm install`.
 2. Copy `.env.example` to `.env` and set the Firebase Web App values.
-3. Configure the server-side Firebase Admin credential described below.
+3. Configure the server-side Firebase Admin credential in `.env.local` as described below. This file is ignored by Git.
 4. Run `npm run dev` for frontend work, or run `vercel dev` to exercise the Vercel API function locally.
 
 Student registration requires the `/api/student-registration` Vercel function, so `npm run dev` alone cannot complete registration. Do not put service-account credentials in `.env`, the Vite bundle, or any `VITE_*` variable.
@@ -27,7 +27,15 @@ Student registration requires the `/api/student-registration` Vercel function, s
    - `VITE_FIREBASE_MESSAGING_SENDER_ID`
    - `VITE_FIREBASE_APP_ID`
 
-7. Create a Firebase service-account key in the Google Cloud/Firebase project and add its complete JSON as the Vercel environment variable `FIREBASE_ADMIN_SERVICE_ACCOUNT` for the relevant deployment environments. This variable is server-only: never prefix it with `VITE_`, commit it, or expose it to the browser. Redeploy after changing Vercel environment variables.
+7. Configure Firebase Admin credentials for the Vercel function. The recommended format is these three server-only variables, in the project-root `.env.local` for local `vercel dev` and in **Vercel Project Settings → Environment Variables** for each deployment environment:
+
+   ```dotenv
+   FIREBASE_PROJECT_ID=your-firebase-project-id
+   FIREBASE_CLIENT_EMAIL=firebase-adminsdk-...@your-firebase-project-id.iam.gserviceaccount.com
+   FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n<private-key-body>\n-----END PRIVATE KEY-----\n"
+   ```
+
+   Alternatively, provide the full service-account JSON as `FIREBASE_ADMIN_SERVICE_ACCOUNT` (or `FIREBASE_SERVICE_ACCOUNT_KEY`). The JSON must include `project_id`, `client_email`, and `private_key`. The server normalizes escaped `\n` sequences in the private key for either format. Never prefix these variables with `VITE_`, commit them, or expose them to the browser. Redeploy after changing Vercel environment variables.
 8. Deploy the site and API function to Vercel. Vercel serves `api/student-registration.js` at `/api/student-registration`.
 
 The API uses the Admin SDK to stage a registration against one unique student `rollNo`, verify the university email matches the record, and reject records already linked to another account. The student record and `users/{uid}` profile are atomically linked only after Firebase Authentication confirms the email. Pending registration data is stored in `studentRegistrationPending` and is inaccessible to client SDKs; it is removed when registration completes. The resulting role is always `student`; the public API has no privileged-role assignment action.
