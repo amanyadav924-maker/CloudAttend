@@ -12,7 +12,6 @@ export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
-  const [admissionNumber, setAdmissionNumber] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
   async function submit(event) {
@@ -20,7 +19,7 @@ export default function LoginPage() {
     if (view === 'login') {
       await login(email, password);
     } else if (view === 'register') {
-      const created = await registerStudent({ name, email, admissionNumber, password, confirmPassword });
+      const created = await registerStudent({ name, email, password, confirmPassword });
       if (created) setView('verify');
     } else if (view === 'reset') {
       await resetPassword(email);
@@ -34,10 +33,10 @@ export default function LoginPage() {
 
   const currentView = verificationEmail ? 'verify' : view;
   const heading = {
-    login: { eyebrow: 'WELCOME BACK', title: <>Sign in to your<br />workspace</>, description: 'Enter your university account details to continue.' },
-    register: { eyebrow: 'STUDENT REGISTRATION', title: <>Create your<br />student account</>, description: 'Use the details on your university student record.' },
+    login: { eyebrow: 'WELCOME BACK', title: <>Sign in to your<br />workspace</>, description: 'Enter your account details to continue.' },
+    register: { eyebrow: 'STUDENT REGISTRATION', title: <>Create your<br />student account</>, description: 'Create an account to access your student dashboard.' },
     reset: { eyebrow: 'ACCOUNT RECOVERY', title: <>Reset your<br />password</>, description: 'We’ll email you a secure password reset link.' },
-    verify: { eyebrow: 'EMAIL VERIFICATION', title: <>Verify your<br />university email</>, description: `Open the verification link sent to ${verificationEmail || email}.` },
+    verify: { eyebrow: 'EMAIL VERIFICATION', title: <>Verify your<br />email address</>, description: `Open the verification link sent to ${verificationEmail || email}.` },
   }[currentView];
 
   return (
@@ -68,11 +67,8 @@ export default function LoginPage() {
               <button className="text-button back-link" type="button" onClick={async () => { await logout(); setEmail(''); changeView('login'); }}> <ArrowLeft size={14} /> Back to sign in</button>
             </div>
           </div> : <form onSubmit={submit} className="login-form">
-            {currentView === 'register' && <>
-              <label>Full name<input type="text" autoComplete="name" placeholder="Your full name" value={name} onChange={(event) => setName(event.target.value)} required disabled={!cloudEnabled} /></label>
-            </>}
-            <label>University email address<input type="email" autoComplete="email" placeholder="you@university.edu" value={email} onChange={(event) => setEmail(event.target.value)} required disabled={!cloudEnabled} /></label>
-            {currentView === 'register' && <label>Admission number / Student ID<input type="text" autoComplete="off" placeholder="Your university admission number" value={admissionNumber} onChange={(event) => setAdmissionNumber(event.target.value)} required disabled={!cloudEnabled} /></label>}
+            {currentView === 'register' && <label>Full name<input type="text" autoComplete="name" placeholder="Your full name" value={name} onChange={(event) => setName(event.target.value)} maxLength={120} required disabled={!cloudEnabled} /></label>}
+            <label>Email address<input type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(event) => setEmail(event.target.value)} required disabled={!cloudEnabled} /></label>
             {currentView !== 'reset' && <label>Password<input type="password" autoComplete={currentView === 'register' ? 'new-password' : 'current-password'} placeholder={currentView === 'register' ? 'At least 8 characters' : 'Enter your password'} value={password} onChange={(event) => setPassword(event.target.value)} minLength={currentView === 'register' ? 8 : undefined} required disabled={!cloudEnabled} /></label>}
             {currentView === 'register' && <label>Confirm password<input type="password" autoComplete="new-password" placeholder="Enter your password again" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} minLength={8} required disabled={!cloudEnabled} /></label>}
             {notice && <div className="form-success" role="status">{notice}</div>}

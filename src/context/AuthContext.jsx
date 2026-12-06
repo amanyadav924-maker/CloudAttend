@@ -4,7 +4,7 @@ import {
   sendEmailVerification, sendPasswordResetEmail, signInWithEmailAndPassword,
   signOut, updateProfile,
 } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { auth, cloudEnabled, db } from '../firebase.js';
 
 const AuthContext = createContext(null);
@@ -193,7 +193,7 @@ export function AuthProvider({ children }) {
         const message = cause.code === 'auth/invalid-credential' || cause.code === 'auth/wrong-password'
           ? 'Email or password is incorrect.'
           : cause.code === 'auth/user-not-found'
-            ? 'No account exists for this email address. Students can register with a valid university admission number.'
+            ? 'No account exists for this email address. Students can create an account from the registration page.'
             : cause.code === 'auth/too-many-requests'
               ? 'Too many sign-in attempts. Wait a few minutes and try again.'
               : cause.message || 'Unable to sign in right now.';
@@ -206,16 +206,19 @@ export function AuthProvider({ children }) {
     }
   }
 
-  async function registerStudent({ name, email, admissionNumber, password, confirmPassword }) {
+  async function registerStudent({ name, email, password, confirmPassword }) {
     if (!cloudEnabled) {
       setError('Firebase is not configured. Contact the application administrator.');
       return false;
     }
     const normalizedEmail = email.trim().toLowerCase();
     const normalizedName = name.trim();
-    const normalizedAdmissionNumber = admissionNumber.trim();
-    if (!normalizedName || !normalizedEmail || !normalizedAdmissionNumber || !password || !confirmPassword) {
+    if (!normalizedName || !normalizedEmail || !password || !confirmPassword) {
       setError('Complete every registration field.');
+      return false;
+    }
+    if (normalizedName.length > 120) {
+      setError('Your full name must be 120 characters or fewer.');
       return false;
     }
     if (password.length < 8) {
@@ -235,28 +238,40 @@ export function AuthProvider({ children }) {
     setError('');
     setNotice('');
     let credential;
-    let registrationStaged = false;
+    let profileCreated = false;
     try {
       credential = await createUserWithEmailAndPassword(auth, normalizedEmail, password);
       await updateProfile(credential.user, { displayName: normalizedName });
-      const token = await credential.user.getIdToken();
-      await callStudentRegistrationApi('stage', token, {
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'users', credential.user.uid), {
+        uid: credential.user.uid,
         name: normalizedName,
-        admissionNumber: normalizedAdmissionNumber,
+        email: normalizedEmail,
+        role: 'student',
+        studentId: credential.user.uid,
+        createdAt: serverTimestamp(),
+        emailVerified: false,
       });
-      registrationStaged = true;
+      batch.set(doc(db, 'students', credential.user.uid), {
+        name: normalizedName,
+        email: normalizedEmail,
+        userId: credential.user.uid,
+        createdAt: serverTimestamp(),
+      });
+      await batch.commit();
+      profileCreated = true;
       setVerificationEmail(normalizedEmail);
       try {
         await sendEmailVerification(credential.user);
       } catch (sendError) {
-        setError(`Your account is reserved, but the verification email could not be sent: ${sendError.message || 'try again below.'}`);
+        setError(`Your account is created and signed in, but the verification email could not be sent: ${sendError.message || 'try again below.'}`);
         return true;
       }
-      setNotice('Account created. Verify your university email, then choose “I have verified” to finish registration.');
+      setNotice('Account created and signed in. Verify your email, then choose “I have verified” to open your student dashboard.');
       return true;
     } catch (cause) {
       let message = registrationErrorMessage(cause);
-      if (credential && !registrationStaged) {
+      if (credential && !profileCreated) {
         try {
           await deleteUser(credential.user);
         } catch (rollbackError) {

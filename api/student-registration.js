@@ -26,55 +26,10 @@ async function authenticatedRequest(authorization, auth) {
   }
 }
 
-async function findStudentByAdmissionNumber(db, admissionNumber) {
-  const matches = await db.collection('students').where('rollNo', '==', admissionNumber).get();
-  if (!matches.size) {
-    fail(404, 'student/not-found', 'Student record not found. Please contact your university administrator.');
-  }
-  if (matches.size !== 1) {
-    fail(409, 'student/duplicate-record', 'More than one student record uses this admission number. Please contact your university administrator.');
-  }
-  return matches.docs[0];
-}
-
 function ensureStudentEmail(student, email) {
   if (normalized(student.email) !== normalized(email)) {
     fail(403, 'student/email-mismatch', 'The university email address must match the email on your student record.');
   }
-}
-
-async function stageRegistration(db, decodedToken, body, FieldValue) {
-  if (typeof body.name !== 'string' || !body.name.trim() || body.name.trim().length > 120) {
-    fail(400, 'registration/invalid-name', 'Enter your full name.');
-  }
-  if (typeof body.admissionNumber !== 'string' || !body.admissionNumber.trim() || body.admissionNumber.trim().length > 80) {
-    fail(400, 'registration/invalid-admission-number', 'Enter a valid university admission number.');
-  }
-  const email = normalized(decodedToken.email);
-  if (!email) fail(400, 'registration/missing-email', 'Your Firebase account must have a valid email address.');
-
-  const studentSnapshot = await findStudentByAdmissionNumber(db, body.admissionNumber.trim());
-  const student = studentSnapshot.data();
-  ensureStudentEmail(student, email);
-  if (student.userId && student.userId !== decodedToken.uid) {
-    fail(409, 'student/already-linked', 'This student record is already linked to another account. Contact your university administrator.');
-  }
-
-  const userRef = db.collection('users').doc(decodedToken.uid);
-  const profile = await userRef.get();
-  if (profile.exists) {
-    fail(409, 'registration/already-provisioned', 'A CloudAttend profile already exists for this account. Sign in instead.');
-  }
-  const pendingRef = db.collection(pendingCollection).doc(decodedToken.uid);
-  await pendingRef.set({
-    uid: decodedToken.uid,
-    email,
-    name: body.name.trim(),
-    admissionNumber: body.admissionNumber.trim(),
-    studentId: studentSnapshot.id,
-    createdAt: FieldValue.serverTimestamp(),
-  });
-  return { message: 'Registration reserved. Verify your email to complete account setup.' };
 }
 
 async function completePendingRegistration(db, decodedToken, FieldValue) {
@@ -91,7 +46,7 @@ async function completePendingRegistration(db, decodedToken, FieldValue) {
   if (!pendingSnapshot.exists) {
     const userSnapshot = await userRef.get();
     if (!userSnapshot.exists || userSnapshot.data().role !== 'student' || !userSnapshot.data().studentId) {
-      fail(404, 'registration/pending-not-found', 'Student registration was not found. Register using your university admission number or contact your administrator.');
+      fail(404, 'registration/pending-not-found', 'Student registration was not found. Create a student account or contact your administrator.');
     }
 
     const studentRef = db.collection('students').doc(userSnapshot.data().studentId);
@@ -120,7 +75,7 @@ async function completePendingRegistration(db, decodedToken, FieldValue) {
     const currentStudent = await transaction.get(studentRef);
     const currentUser = await transaction.get(userRef);
     if (!currentPending.exists) {
-      fail(404, 'registration/pending-not-found', 'Student registration was not found. Register using your university admission number or contact your administrator.');
+      fail(404, 'registration/pending-not-found', 'Student registration was not found. Create a student account or contact your administrator.');
     }
     const activePending = currentPending.data();
     if (activePending.uid !== uid || normalized(activePending.email) !== email ||
@@ -210,10 +165,10 @@ async function handlePost(request) {
       error: 'Send a JSON object in the request body.',
     });
   }
-  if (!['stage', 'complete'].includes(body.action)) {
+  if (body.action !== 'complete') {
     return jsonResponse(400, {
       code: 'registration/invalid-action',
-      error: 'Unsupported student registration action.',
+      error: 'Only email-verification completion is supported.',
     });
   }
 
@@ -227,14 +182,7 @@ async function handlePost(request) {
       request.headers.get('authorization') || '',
       auth,
     );
-    let result;
-    if (body.action === 'stage') {
-      result = await stageRegistration(db, decodedToken, body, FieldValue);
-    } else if (body.action === 'complete') {
-      result = await completePendingRegistration(db, decodedToken, FieldValue);
-    } else {
-      result = await completePendingRegistration(db, decodedToken, FieldValue);
-    }
+    const result = await completePendingRegistration(db, decodedToken, FieldValue);
     return jsonResponse(200, result);
   } catch (error) {
     return requestErrorResponse(error);

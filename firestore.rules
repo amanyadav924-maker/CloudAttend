@@ -27,6 +27,45 @@ service cloud.firestore {
         profile().role == 'student';
     }
 
+    function validSelfStudentProfile(uid) {
+      return signedIn() &&
+        request.auth.uid == uid &&
+        request.resource.data.keys().hasAll([
+          'uid', 'name', 'email', 'role', 'studentId', 'createdAt', 'emailVerified'
+        ]) &&
+        request.resource.data.keys().hasOnly([
+          'uid', 'name', 'email', 'role', 'studentId', 'createdAt', 'emailVerified'
+        ]) &&
+        request.resource.data.uid == uid &&
+        request.resource.data.name is string &&
+        request.resource.data.name.size() > 0 &&
+        request.resource.data.name.size() <= 120 &&
+        request.resource.data.email == request.auth.token.email &&
+        request.resource.data.role == 'student' &&
+        request.resource.data.studentId == uid &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.emailVerified == false;
+    }
+
+    function validSelfStudentRecord(studentId) {
+      let userPath = /databases/$(database)/documents/users/$(request.auth.uid);
+      return signedIn() &&
+        request.auth.uid == studentId &&
+        existsAfter(userPath) &&
+        getAfter(userPath).data.uid == request.auth.uid &&
+        getAfter(userPath).data.role == 'student' &&
+        getAfter(userPath).data.studentId == studentId &&
+        getAfter(userPath).data.email == request.auth.token.email &&
+        getAfter(userPath).data.name == request.resource.data.name &&
+        request.resource.data.keys().hasAll(['name', 'email', 'userId', 'createdAt']) &&
+        request.resource.data.keys().hasOnly(['name', 'email', 'userId', 'createdAt']) &&
+        request.resource.data.name is string &&
+        request.resource.data.name.size() > 0 &&
+        request.resource.data.email == request.auth.token.email &&
+        request.resource.data.userId == request.auth.uid &&
+        request.resource.data.createdAt == request.time;
+    }
+
     function verifiedStudent() {
       return isStudent() &&
         request.auth.token.email_verified == true &&
@@ -60,13 +99,15 @@ service cloud.firestore {
 
     match /users/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
-      allow create, update, delete: if isAdmin();
+      allow create: if isAdmin() || validSelfStudentProfile(uid);
+      allow update, delete: if isAdmin();
     }
 
     match /students/{studentId} {
       allow read: if isAdmin() || isFaculty() ||
         (verifiedStudent() && resource.data.userId == request.auth.uid);
-      allow write: if isAdmin();
+      allow create: if isAdmin() || validSelfStudentRecord(studentId);
+      allow update, delete: if isAdmin();
     }
 
     match /faculty/{facultyId} {
