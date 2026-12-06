@@ -27,6 +27,59 @@ service cloud.firestore {
         profile().role == 'student';
     }
 
+    function isSuperAdmin() {
+      return signedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        profile().role == 'superAdmin';
+    }
+
+    function institutionPath(institutionId) {
+      return /databases/$(database)/documents/institutions/$(institutionId);
+    }
+
+    function memberPath(institutionId, uid) {
+      return /databases/$(database)/documents/institutions/$(institutionId)/members/$(uid);
+    }
+
+    function isInstitutionMember(institutionId) {
+      return signedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        exists(institutionPath(institutionId)) &&
+        exists(memberPath(institutionId, request.auth.uid)) &&
+        profile().institutionId == institutionId &&
+        get(institutionPath(institutionId)).data.status == 'active' &&
+        get(memberPath(institutionId, request.auth.uid)).data.uid == request.auth.uid &&
+        get(memberPath(institutionId, request.auth.uid)).data.institutionId == institutionId &&
+        get(memberPath(institutionId, request.auth.uid)).data.role == profile().role &&
+        get(memberPath(institutionId, request.auth.uid)).data.status == 'active';
+    }
+
+    function isInstitutionAdmin(institutionId) {
+      return isSuperAdmin() ||
+        (isInstitutionMember(institutionId) && profile().role == 'collegeAdmin');
+    }
+
+    function canReadTenantRecord(institutionId, collectionName) {
+      return isSuperAdmin() ||
+        (isInstitutionMember(institutionId) &&
+          (collectionName in ['departments', 'courses', 'semesters', 'subjects', 'classes'] ||
+            (collectionName == 'enrollments' &&
+              (profile().role == 'collegeAdmin' ||
+                (profile().role == 'faculty' && resource.data.facultyUid == request.auth.uid) ||
+                (profile().role == 'student' && resource.data.studentUid == request.auth.uid))) ||
+            (collectionName == 'attendanceSessions' &&
+              (profile().role == 'collegeAdmin' ||
+                (profile().role == 'faculty' && resource.data.facultyUid == request.auth.uid))) ||
+            (collectionName == 'attendanceRecords' &&
+              (profile().role == 'collegeAdmin' ||
+                (profile().role == 'faculty' && resource.data.facultyUid == request.auth.uid) ||
+                (profile().role == 'student' && resource.data.studentUid == request.auth.uid))) ||
+            (collectionName == 'notifications' &&
+              (resource.data.userId == request.auth.uid ||
+                (resource.data.audienceRole == profile().role &&
+                  profile().role in ['collegeAdmin', 'faculty', 'student'])))));
+    }
+
     function validSelfStudentProfile(uid) {
       return signedIn() &&
         request.auth.uid == uid &&
@@ -98,9 +151,21 @@ service cloud.firestore {
     }
 
     match /users/{uid} {
-      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
-      allow create: if isAdmin() || validSelfStudentProfile(uid);
-      allow update, delete: if isAdmin();
+      allow read: if signedIn() &&
+        (request.auth.uid == uid || isAdmin() || isSuperAdmin() ||
+          (resource.data.institutionId is string &&
+            isInstitutionAdmin(resource.data.institutionId)));
+      allow create: if isAdmin() || isSuperAdmin() || validSelfStudentProfile(uid);
+      allow update: if isAdmin() || isSuperAdmin() ||
+        (resource.data.institutionId is string &&
+          isInstitutionAdmin(resource.data.institutionId) &&
+          request.resource.data.institutionId == resource.data.institutionId &&
+          resource.data.role in ['student', 'faculty'] &&
+          request.resource.data.role in ['student', 'faculty']);
+      allow delete: if isAdmin() || isSuperAdmin() ||
+        (resource.data.institutionId is string &&
+          isInstitutionAdmin(resource.data.institutionId) &&
+          resource.data.role in ['student', 'faculty']);
     }
 
     match /students/{studentId} {
@@ -135,6 +200,39 @@ service cloud.firestore {
 
     match /studentRegistrationPending/{uid} {
       allow read, write: if false;
+    }
+
+    match /institutions/{institutionId} {
+      allow read: if isSuperAdmin() ||
+        isInstitutionMember(institutionId) ||
+        (resource.data.status == 'active' && resource.data.isPublic == true);
+      allow write: if false;
+
+      match /members/{uid} {
+        allow read: if isSuperAdmin() ||
+          (isInstitutionMember(institutionId) &&
+            (profile().role == 'collegeAdmin' || request.auth.uid == uid));
+        allow write: if false;
+      }
+
+      match /{collectionName}/{documentId} {
+        allow read: if collectionName in [
+            'departments', 'courses', 'semesters', 'subjects', 'classes',
+            'enrollments', 'attendanceSessions', 'attendanceRecords', 'notifications'
+          ] &&
+          resource.data.institutionId == institutionId &&
+          canReadTenantRecord(institutionId, collectionName);
+        allow create, update: if collectionName in [
+            'departments', 'courses', 'semesters', 'subjects', 'classes', 'enrollments'
+          ] &&
+          isInstitutionAdmin(institutionId) &&
+          request.resource.data.institutionId == institutionId;
+        allow delete: if collectionName in [
+            'departments', 'courses', 'semesters', 'subjects', 'classes', 'enrollments'
+          ] &&
+          isInstitutionAdmin(institutionId) &&
+          resource.data.institutionId == institutionId;
+      }
     }
   }
 }

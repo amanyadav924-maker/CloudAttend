@@ -56,12 +56,24 @@ Admin-created student accounts remain supported and also require email verificat
 
 ## Firestore data and access
 
-- `users/{uid}` holds the role profile. A signed-in user can create only their own constrained student profile; only an Admin can update or delete profiles or create privileged roles. Users can read their own profile; only Admins can read other users' profiles.
+- `users/{uid}` holds the identity and role profile. A signed-in user can create only their own constrained student profile; privileged role changes remain administrator-controlled.
 - `students/{studentId}` holds the student record and its Auth `userId` link. Self-registration can create only the signed-in user's UID-linked record; only Admins can update or delete student records.
 - `faculty`, `subjects`, and `attendance` retain the existing application structure.
 - `studentRegistrationPending/{uid}` is server-only.
 
-Students need a verified Firebase email and a correctly linked profile to read their own student and attendance records. Students cannot edit their profile, academic record, or attendance, and cannot read other users' private profiles. Faculty attendance access is limited to subjects assigned to their faculty profile. Deploy `firestore.rules` whenever its policy changes; Admin SDK requests bypass Firestore rules and must remain server-side.
+### Multi-tenant foundation (Phase 1)
+
+New institution-owned data is scoped under `institutions/{institutionId}`:
+
+- The institution document contains only public institution details and its approval state. Institution creation, approval, activation, and suspension are server-managed.
+- `institutions/{institutionId}/members/{uid}` records `uid`, `institutionId`, `role`, and `status`. Membership writes are server-managed; the role must match the user's `users/{uid}` profile.
+- `departments`, `courses`, `semesters`, `subjects`, `classes`, `enrollments`, `attendanceSessions`, `attendanceRecords`, and `notifications` are institution subcollections. Each record must include an `institutionId` equal to its path's institution ID.
+- A user can access tenant data only with an active membership in an active institution. Tenant admins can manage only their institution's academic catalog and enrollments. Attendance sessions, attendance records, and notifications cannot be written directly by clients; trusted server endpoints will own those operations.
+- `superAdmin` and `collegeAdmin` roles are not available through public registration. Bootstrap or change privileged roles only through a trusted operator or secured Admin SDK endpoint.
+
+**Migration status:** the existing dashboards still use the legacy top-level `students`, `faculty`, `subjects`, and `attendance` collections. They remain intact for backward compatibility and have not yet been migrated to institution-scoped paths. Do not onboard another real institution or treat the legacy collections as tenant-isolated until the data migration and tenant-aware dashboard phases are complete.
+
+Students need a verified Firebase email and a correctly linked profile to read their own legacy student and attendance records. Existing Admin and Faculty access remains supported. Deploy rules changes with `firebase deploy --only firestore:rules`; Firebase Admin SDK requests bypass Firestore rules and must remain server-side.
 
 ## Features
 
