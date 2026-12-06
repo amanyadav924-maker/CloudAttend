@@ -1,5 +1,12 @@
 node_modules
 dist
 .env
-.env.local
+.env.*
+!.env.example
+!.env.local.example
 .firebase
+*firebase-adminsdk*.json
+*service-account*.json
+*service_account*.json
+*serviceAccount*.json
+*ServiceAccount*.json

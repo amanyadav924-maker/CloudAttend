@@ -4,29 +4,47 @@ import { getFirestore } from 'firebase-admin/firestore';
 
 let firebaseAdmin;
 
+function invalidServiceAccount() {
+  const error = new Error('Firebase Admin service account configuration is invalid.');
+  error.statusCode = 503;
+  error.code = 'registration/service-unavailable';
+  return error;
+}
+
+function decodeServiceAccountBase64(value) {
+  const base64 = value.replace(/\s/g, '');
+  const decoded = Buffer.from(base64, 'base64');
+  const canonicalBase64 = decoded.toString('base64').replace(/=+$/, '');
+  if (
+    !base64 ||
+    base64.length % 4 === 1 ||
+    !/^[A-Za-z0-9+/]*={0,2}$/.test(base64) ||
+    canonicalBase64 !== base64.replace(/=+$/, '')
+  ) {
+    throw invalidServiceAccount();
+  }
+  const json = decoded.toString('utf8');
+  if (!Buffer.from(json, 'utf8').equals(decoded)) throw invalidServiceAccount();
+  return json;
+}
+
 function getServiceAccount() {
   const base64ServiceAccount = process.env.FIREBASE_ADMIN_SERVICE_ACCOUNT_BASE64?.trim();
-  const serviceAccountJson = process.env.FIREBASE_ADMIN_SERVICE_ACCOUNT ||
-    process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
+  const serviceAccountJson = process.env.FIREBASE_ADMIN_SERVICE_ACCOUNT?.trim() ||
+    process.env.FIREBASE_SERVICE_ACCOUNT_KEY?.trim();
   let serviceAccount;
 
   if (base64ServiceAccount || serviceAccountJson) {
     try {
       const decodedJson = base64ServiceAccount
-        ? Buffer.from(base64ServiceAccount, 'base64').toString('utf8')
+        ? decodeServiceAccountBase64(base64ServiceAccount)
         : serviceAccountJson;
       serviceAccount = JSON.parse(decodedJson);
     } catch {
-      const error = new Error('Firebase Admin service account configuration is invalid.');
-      error.statusCode = 503;
-      error.code = 'registration/service-unavailable';
-      throw error;
+      throw invalidServiceAccount();
     }
     if (!serviceAccount || typeof serviceAccount !== 'object' || Array.isArray(serviceAccount)) {
-      const error = new Error('Firebase Admin service account configuration is invalid.');
-      error.statusCode = 503;
-      error.code = 'registration/service-unavailable';
-      throw error;
+      throw invalidServiceAccount();
     }
   } else {
     const projectId = process.env.FIREBASE_PROJECT_ID;
@@ -46,15 +64,22 @@ function getServiceAccount() {
     };
   }
 
+  const privateKey = typeof serviceAccount.private_key === 'string'
+    ? serviceAccount.private_key
+      .replace(/\\r\\n/g, '\n')
+      .replace(/\\n/g, '\n')
+      .replace(/\r\n/g, '\n')
+      .trim()
+    : '';
   if (
     typeof serviceAccount.project_id !== 'string' ||
     !serviceAccount.project_id.trim() ||
     typeof serviceAccount.client_email !== 'string' ||
     !serviceAccount.client_email.trim() ||
-    typeof serviceAccount.private_key !== 'string' ||
-    !serviceAccount.private_key.trim()
+    !privateKey.startsWith('-----BEGIN PRIVATE KEY-----') ||
+    !privateKey.endsWith('-----END PRIVATE KEY-----')
   ) {
-    const error = new Error('Firebase Admin service account configuration is incomplete.');
+    const error = new Error('Firebase Admin service account configuration is incomplete or has an invalid private key.');
     error.statusCode = 503;
     error.code = 'registration/service-unavailable';
     throw error;
@@ -62,11 +87,9 @@ function getServiceAccount() {
 
   return {
     ...serviceAccount,
-    private_key: serviceAccount.private_key
-      .replace(/\\r\\n/g, '\n')
-      .replace(/\\n/g, '\n')
-      .replace(/\r\n/g, '\n')
-      .trim(),
+    project_id: serviceAccount.project_id.trim(),
+    client_email: serviceAccount.client_email.trim(),
+    private_key: privateKey,
   };
 }
 
