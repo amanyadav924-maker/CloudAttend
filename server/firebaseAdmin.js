@@ -106,7 +106,10 @@ export function getFirebaseAdmin() {
     firebaseAdmin = { auth: getAuth(adminApp), db: getFirestore(adminApp) };
     return firebaseAdmin;
   } catch (cause) {
-    console.error('Firebase Admin credential initialization failed:', cause?.message || cause);
+    console.error('Firebase Admin credential initialization failed:', {
+      name: typeof cause?.name === 'string' ? cause.name : 'Error',
+      code: typeof cause?.code === 'string' || typeof cause?.code === 'number' ? cause.code : 'unknown',
+    });
     const error = new Error('Firebase Admin credentials could not be initialized. Verify that the project ID, client email, and private key belong to the same Firebase service account, then redeploy.');
     error.statusCode = 503;
     error.code = 'registration/service-unavailable';

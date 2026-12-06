@@ -145,7 +145,13 @@ function requestErrorResponse(error) {
   const response = statusCode === 500
     ? { code: 'registration/internal-error', error: 'Student registration could not be completed. Please try again later.' }
     : { code: error.code || 'registration/failed', error: error.message };
-  if (statusCode === 500) console.error('CloudAttend student registration failed:', error);
+  if (statusCode === 500) {
+    console.error('CloudAttend student registration API failed:', {
+      name: typeof error.name === 'string' ? error.name : 'Error',
+      code: typeof error.code === 'string' || typeof error.code === 'number' ? error.code : 'unknown',
+      statusCode,
+    });
+  }
   return jsonResponse(statusCode, response);
 }
 

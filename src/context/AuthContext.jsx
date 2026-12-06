@@ -239,9 +239,11 @@ export function AuthProvider({ children }) {
     setNotice('');
     let credential;
     let profileCreated = false;
+    let registrationStep = 'create-auth-account';
     try {
       credential = await createUserWithEmailAndPassword(auth, normalizedEmail, password);
       await updateProfile(credential.user, { displayName: normalizedName });
+      registrationStep = 'create-firestore-profile-batch';
       const batch = writeBatch(db);
       batch.set(doc(db, 'users', credential.user.uid), {
         uid: credential.user.uid,
@@ -270,7 +272,9 @@ export function AuthProvider({ children }) {
       setNotice('Account created and signed in. Verify your email, then choose “I have verified” to open your student dashboard.');
       return true;
     } catch (cause) {
-      let message = registrationErrorMessage(cause);
+      let message = cause.code === 'permission-denied' && registrationStep === 'create-firestore-profile-batch'
+        ? 'Firestore denied the registration profile batch. Deploy the current firestore.rules to the Firebase project used by this app.'
+        : registrationErrorMessage(cause);
       if (credential && !profileCreated) {
         try {
           await deleteUser(credential.user);
