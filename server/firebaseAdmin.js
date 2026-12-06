@@ -1,17 +1,21 @@
-import { cert, getApps, initializeApp } from 'firebase-admin/app';
+import { applicationDefault, cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 
 let firebaseAdmin;
 
 function getServiceAccount() {
+  const base64ServiceAccount = process.env.FIREBASE_ADMIN_SERVICE_ACCOUNT_BASE64?.trim();
   const serviceAccountJson = process.env.FIREBASE_ADMIN_SERVICE_ACCOUNT ||
     process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
   let serviceAccount;
 
-  if (serviceAccountJson) {
+  if (base64ServiceAccount || serviceAccountJson) {
     try {
-      serviceAccount = JSON.parse(serviceAccountJson);
+      const decodedJson = base64ServiceAccount
+        ? Buffer.from(base64ServiceAccount, 'base64').toString('utf8')
+        : serviceAccountJson;
+      serviceAccount = JSON.parse(decodedJson);
     } catch {
       const error = new Error('Firebase Admin service account configuration is invalid.');
       error.statusCode = 503;
@@ -29,7 +33,8 @@ function getServiceAccount() {
     const clientEmail = process.env.FIREBASE_CLIENT_EMAIL;
     const privateKey = process.env.FIREBASE_PRIVATE_KEY;
     if (!projectId && !clientEmail && !privateKey) {
-      const error = new Error('Firebase Admin service account is not configured.');
+      if (process.env.GOOGLE_APPLICATION_CREDENTIALS) return null;
+      const error = new Error('Firebase Admin credentials are not configured. Set FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, and FIREBASE_PRIVATE_KEY, or provide FIREBASE_ADMIN_SERVICE_ACCOUNT.');
       error.statusCode = 503;
       error.code = 'registration/service-unavailable';
       throw error;
@@ -57,7 +62,11 @@ function getServiceAccount() {
 
   return {
     ...serviceAccount,
-    private_key: serviceAccount.private_key.replace(/\\n/g, '\n'),
+    private_key: serviceAccount.private_key
+      .replace(/\\r\\n/g, '\n')
+      .replace(/\\n/g, '\n')
+      .replace(/\r\n/g, '\n')
+      .trim(),
   };
 }
 
@@ -65,15 +74,17 @@ export function getFirebaseAdmin() {
   if (firebaseAdmin) return firebaseAdmin;
   const serviceAccount = getServiceAccount();
   try {
+    const credential = serviceAccount ? cert(serviceAccount) : applicationDefault();
     const app = getApps().find((candidate) => candidate.name === 'cloudattend-admin');
     const adminApp = app || initializeApp(
-      { credential: cert(serviceAccount) },
+      { credential },
       'cloudattend-admin',
     );
     firebaseAdmin = { auth: getAuth(adminApp), db: getFirestore(adminApp) };
     return firebaseAdmin;
-  } catch {
-    const error = new Error('Firebase Admin credentials could not be initialized. Check the service-account JSON and project.');
+  } catch (cause) {
+    console.error('Firebase Admin credential initialization failed:', cause?.message || cause);
+    const error = new Error('Firebase Admin credentials could not be initialized. Verify that the project ID, client email, and private key belong to the same Firebase service account, then redeploy.');
     error.statusCode = 503;
     error.code = 'registration/service-unavailable';
     throw error;
